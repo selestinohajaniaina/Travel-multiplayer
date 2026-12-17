@@ -100,6 +100,13 @@ canvas {
   overflow-wrap: anywhere;
 }
 
+#round-countdown {
+  margin: 0.5rem 0;
+  color: #f2bd55;
+  font-size: 2.5rem;
+  text-align: center;
+}
+
 @media (orientation: portrait) and (pointer: coarse) {
   #app,
   #join-form:not([hidden]) {

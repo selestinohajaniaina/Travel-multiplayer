@@ -27,6 +27,10 @@ const contentTypes = {
 };
 
 const participants = new Map();
+const readyPlayers = new Set();
+const assignedStarts = new Map();
+const countdownMs = 5000;
+let roundStartsAt = 0;
 
 function sendJson(response, status, data, headers = {}) {
   response.writeHead(status, {
@@ -66,9 +70,74 @@ async function join(request, response, sessionId) {
   });
 }
 
+function handleRound(request, response, pathname, sessionId) {
+  if (request.method !== "GET" && request.headers["sec-fetch-site"] === "cross-site") {
+    sendJson(response, 403, { error: "Request rejected." });
+    return;
+  }
+  const now = Date.now();
+  if (pathname === "/api/round/countdown") {
+    if (request.method !== "GET") {
+      response.writeHead(405, { Allow: "GET" }).end();
+      return;
+    }
+    sendJson(response, 200, { remainingMs: Math.max(0, roundStartsAt - now) });
+    return;
+  }
+  if (pathname === "/api/round/play" && request.method === "POST") {
+    if (roundStartsAt > now || !readyPlayers.size) {
+      const error = roundStartsAt > now
+        ? "A countdown is already in progress."
+        : "No players are ready yet.";
+      sendJson(response, 409, { error });
+      return;
+    }
+    roundStartsAt = now + countdownMs;
+    for (const id of readyPlayers) assignedStarts.set(id, roundStartsAt);
+    readyPlayers.clear();
+    sendJson(response, 200, { remainingMs: countdownMs });
+    return;
+  }
+  if (!participants.has(sessionId)) {
+    sendJson(response, 401, { error: "Join TRAVEL first." });
+    return;
+  }
+  if (pathname === "/api/round" && request.method === "GET") {
+    const start = assignedStarts.get(sessionId);
+    const remainingMs = start === undefined ? null : Math.max(0, start - now);
+    sendJson(response, 200, { remainingMs });
+  } else if (pathname === "/api/round/ready" && request.method === "DELETE") {
+    const start = assignedStarts.get(sessionId);
+    if (start !== undefined) {
+      sendJson(response, 409, { remainingMs: Math.max(0, start - now) });
+      return;
+    }
+    readyPlayers.delete(sessionId);
+    sendJson(response, 200, {});
+  } else if (pathname === "/api/round/ready" && request.method === "POST") {
+    if (roundStartsAt > now) {
+      sendJson(response, 409, { error: "A countdown is in progress. Try again shortly." });
+      return;
+    }
+    assignedStarts.delete(sessionId);
+    readyPlayers.add(sessionId);
+    sendJson(response, 200, {});
+  } else {
+    response.writeHead(405, {
+      Allow: pathname === "/api/round" ? "GET" :
+        pathname === "/api/round/ready" ? "POST, DELETE" : "POST",
+    }).end();
+  }
+}
+
 const server = createServer(async (request, response) => {
   const [pathname, query] = request.url.split("?", 2);
   const sessionId = request.headers.cookie?.match(/(?:^|;\s*)travel_participant=([\w-]+)/)?.[1];
+
+  if (["/api/round", "/api/round/ready", "/api/round/play", "/api/round/countdown"].includes(pathname)) {
+    handleRound(request, response, pathname, sessionId);
+    return;
+  }
 
   if (pathname === "/api/participants") {
     if (request.method === "GET") {

@@ -97,7 +97,16 @@ export default class MovementScene extends Phaser.Scene {
     });
 
     this.layout({ width: this.scale.width, height: this.scale.height });
-    this.resetGame(false);
+    this.roundController = new AbortController();
+    this.waitingForRound = false;
+    this.requestingRound = false;
+    this.roundPollActive = false;
+    this.countdownEndsAt = null;
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+      this.roundController.abort();
+      clearTimeout(this.roundPoll);
+    });
+    this.resetGame();
 
     this.moveSong.play();
   }
@@ -217,7 +226,8 @@ export default class MovementScene extends Phaser.Scene {
       .setAlpha(0);
 
     this.buttons = [];
-    this.createButton(["Play", "PLAY"], 0);
+    this.createButton(["READY", "READY"], 0);
+    this.unreadyButton = this.createButton(["UNREADY", "UNREADY"], 0);
     this.createButton(["Home", "Startup"], 1);
 
     this.keyboardMenu = createKeyboardMenu(this, {
@@ -262,7 +272,7 @@ export default class MovementScene extends Phaser.Scene {
     this.layoutTexts({ width, height });
   }
 
-  resetGame(startImmediately) {
+  resetGame() {
     this.lives = MAX_LIVES;
     this.clearInvincibility();
     this.updateHearts(false);
@@ -280,17 +290,85 @@ export default class MovementScene extends Phaser.Scene {
     this.placePlayerOnGround();
     this.scoreText.setText("SCORE 00000");
 
-    if (startImmediately) {
-      this.startGame();
-    } else {
-      this.state = STATE.READY;
-      this.playPlayerAnimation(this.animKey("idle"));
-      this.messageText
-        .setText("PRESS PLAY TO START TO JUMP SCREEN / SPACE / ↑")
-        .setVisible(true);
-      // Show all buttons of playing the game
+    this.state = STATE.READY;
+    this.playPlayerAnimation(this.animKey("idle"));
+    this.messageText
+      .setText("PRESS READY TO JOIN THE NEXT ROUND")
+      .setVisible(true);
+    this.toggleHideButtons(true);
+  }
+
+  async setRoundReady(ready) {
+    if (this.requestingRound || this.countdownEndsAt !== null) return;
+    if (ready === this.waitingForRound) return;
+
+    const { signal } = this.roundController;
+    this.requestingRound = true;
+    const sentAt = performance.now();
+    try {
+      const response = await fetch("/api/round/ready", {
+        method: ready ? "POST" : "DELETE",
+        signal,
+      });
+      const data = await response.json();
+      if (signal.aborted) return;
+      if (!ready && response.status === 409 && typeof data.remainingMs === "number") {
+        this.beginCountdown(data.remainingMs, sentAt);
+        return;
+      }
+      if (!response.ok) {
+        if (this.countdownEndsAt === null) this.messageText.setText(data.error);
+        return;
+      }
+      this.waitingForRound = ready;
       this.toggleHideButtons(true);
+      this.messageText.setText(ready ? "READY\nWAITING FOR PLAY" :
+        this.state === STATE.OVER ? `GAME OVER\nFINAL SCORE ${this.formatScore()}` :
+          "PRESS READY TO JOIN THE NEXT ROUND");
+      if (ready && !this.roundPollActive) this.pollRound();
+    } catch {
+      if (!signal.aborted && this.countdownEndsAt === null) {
+        this.messageText.setText("COULD NOT REACH THE SERVER. TRY AGAIN.");
+      }
+    } finally {
+      if (!signal.aborted) this.requestingRound = false;
     }
+  }
+
+  async pollRound() {
+    if (!this.waitingForRound || this.countdownEndsAt !== null) {
+      this.roundPollActive = false;
+      return;
+    }
+    this.roundPollActive = true;
+    const { signal } = this.roundController;
+    const sentAt = performance.now();
+    try {
+      const response = await fetch("/api/round", { signal });
+      if (!response.ok) throw new Error("Could not load the round.");
+      const { remainingMs } = await response.json();
+      if (!signal.aborted && remainingMs !== null) {
+        this.beginCountdown(remainingMs, sentAt);
+      }
+    } catch {
+      if (!signal.aborted && this.waitingForRound && this.countdownEndsAt === null) {
+        this.messageText.setText("RECONNECTING TO THE SERVER...");
+      }
+    } finally {
+      if (!signal.aborted && this.waitingForRound && this.countdownEndsAt === null) {
+        this.roundPoll = setTimeout(() => this.pollRound(), 200);
+      } else if (!signal.aborted) {
+        this.roundPollActive = false;
+      }
+    }
+  }
+
+  beginCountdown(remainingMs, sentAt) {
+    if (!this.waitingForRound || this.countdownEndsAt !== null) return;
+    const receivedAt = performance.now();
+    this.countdownEndsAt = receivedAt + remainingMs - (receivedAt - sentAt) / 2;
+    this.toggleHideButtons(false);
+    this.messageText.setScale(2.5);
   }
 
   startGame() {
@@ -305,9 +383,7 @@ export default class MovementScene extends Phaser.Scene {
   }
 
   handleAction() {
-    // if (this.state === STATE.READY) this.startGame();
     if (this.state === STATE.RUNNING) this.jump();
-    // else if (this.state === STATE.OVER) this.resetGame(true);
   }
 
   jump() {
@@ -360,7 +436,7 @@ export default class MovementScene extends Phaser.Scene {
       .setText(`GAME OVER\nFINAL SCORE ${this.formatScore()}`)
       .setVisible(true);
     // Hide all buttons of playing the game
-    this.toggleHideButtons(true, "Replay");
+    this.toggleHideButtons(true);
     this.runSong.stop();
     this.obstacleSong.play();
     this.moveSong.play();
@@ -377,12 +453,26 @@ export default class MovementScene extends Phaser.Scene {
   }
 
   update(_time, delta) {
+    if (this.countdownEndsAt !== null) {
+      const remaining = Math.ceil((this.countdownEndsAt - performance.now()) / 1000);
+      if (remaining > 0) {
+        this.messageText.setText(String(remaining));
+      } else {
+        this.countdownEndsAt = null;
+        this.waitingForRound = false;
+        this.messageText.setScale(1);
+        if (this.state === STATE.OVER) this.resetGame();
+        this.startGame();
+      }
+      return;
+    }
+
     const seconds = Math.min(delta, 50) / 1000;
     if (this.currentTheme.id === "vegas") {
       this.updateVegasStars(seconds);
     }
     if (Phaser.Input.Keyboard.JustDown(this.keys.restart)) {
-      if (this.state === STATE.OVER) this.resetGame(true);
+      if (this.state === STATE.OVER) this.setRoundReady(true);
       return;
     }
     const actionPressed =
@@ -473,27 +563,18 @@ export default class MovementScene extends Phaser.Scene {
     configureButtonInput(button, w, BUTTON_HEIGHT);
     button.state = "normal";
     button.message = message;
+    button.menuIndex = index;
     button.on("pointerover", () => this.setButtonState(button, "hover"));
     button.on("pointerout", () => this.setButtonState(button, "normal"));
     button.on("pointerdown", () => this.setButtonState(button, "pressed"));
 
-    // button.on("pointerup", (pointer) => {
-    //   this.clickSong.play();
-    //   this.setButtonState(button, "hover");
-    //   if (button.message == "PLAY") {
-    //     if (this.state === STATE.READY) this.startGame();
-    //     else if (this.state === STATE.OVER) this.resetGame(true);
-    //   } else {
-    //     this.moveSong.stop();
-    //     this.scene.start("Startup");
-    //   }
-    // });
-
     button.activate = () => {
+      if (this.requestingRound || this.countdownEndsAt !== null) return;
       this.clickSong.play();
-      if (button.message == "PLAY") {
-        if (this.state === STATE.READY) this.startGame();
-        else if (this.state === STATE.OVER) this.resetGame(true);
+      if (button.message === "READY") {
+        this.setRoundReady(true);
+      } else if (button.message === "UNREADY") {
+        this.setRoundReady(false);
       } else {
         this.moveSong.stop();
         this.scene.start("Startup");
@@ -506,6 +587,7 @@ export default class MovementScene extends Phaser.Scene {
 
     this.drawButton(button);
     this.buttons.push(button);
+    return button;
   }
 
   drawButton(button) {
@@ -584,18 +666,17 @@ export default class MovementScene extends Phaser.Scene {
     return { x, y, w };
   }
 
-  toggleHideButtons(type, textToPlay = "Play") {
-    this.buttons.map((b) => {
-      b.setVisible(type);
-      if (b.label.text == "Play" || b.label.text == "Replay")
-        b.label.setText(textToPlay);
+  toggleHideButtons(visible) {
+    this.buttons.forEach((button) => {
+      button.setVisible(visible &&
+        (this.waitingForRound ? button === this.unreadyButton : button !== this.unreadyButton));
     });
-    this.pickerItems?.forEach((item) => item.setVisible(type));
+    this.pickerItems?.forEach((item) => item.setVisible(visible && !this.waitingForRound));
   }
 
   layoutButtons({ width, height }) {
-    this.buttons?.map((e, i) => {
-      const { x, y, w } = this.getButtonPosition(BUTTON_COUNT, i);
+    this.buttons?.forEach((e) => {
+      const { x, y, w } = this.getButtonPosition(BUTTON_COUNT, e.menuIndex);
       e.setPosition(x, y);
       configureButtonInput(e, w, BUTTON_HEIGHT);
       this.drawButton(e);
@@ -838,7 +919,7 @@ export default class MovementScene extends Phaser.Scene {
   }
 
   changeCharacter(step) {
-    if (this.state === STATE.RUNNING) return;
+    if (this.state === STATE.RUNNING || this.waitingForRound) return;
     this.clickSong?.play();
     this.applyCharacter(this.characterIndex + step);
   }
