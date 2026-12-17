@@ -1,13 +1,15 @@
 const list = document.querySelector("#participants");
 const status = document.querySelector("#participants-status");
 const play = document.querySelector("#start-round");
+const endRoom = document.querySelector("#end-room");
 const roundStatus = document.querySelector("#round-status");
 const countdown = document.querySelector("#round-countdown");
 const scoreTable = document.querySelector("#live-scores");
 const scoreRows = scoreTable.tBodies[0];
 const scoresStatus = document.querySelector("#scores-status");
 const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
-let starting = false;
+let roomRequestPending = false;
+let roomActive = false;
 let countdownEndsAt = 0;
 let playVisible = false;
 
@@ -16,11 +18,13 @@ function renderCountdown() {
   countdown.hidden = seconds === 0;
   if (seconds > 0) countdown.textContent = String(seconds);
   play.hidden = !playVisible || seconds > 0;
-  play.disabled = starting || seconds > 0;
+  play.disabled = roomRequestPending || seconds > 0;
+  endRoom.hidden = !roomActive;
+  endRoom.disabled = roomRequestPending;
 }
 
 play.addEventListener("click", async () => {
-  starting = true;
+  roomRequestPending = true;
   renderCountdown();
   roundStatus.textContent = "";
   const sentAt = performance.now();
@@ -30,13 +34,33 @@ play.addEventListener("click", async () => {
     if (response.ok) {
       countdownEndsAt = (performance.now() + sentAt) / 2 + data.remainingMs;
       playVisible = false;
+      roomActive = true;
+      roundStatus.textContent = "";
     } else {
       roundStatus.textContent = data.error;
     }
   } catch {
     roundStatus.textContent = "Could not reach the server. Try again.";
   } finally {
-    starting = false;
+    roomRequestPending = false;
+    renderCountdown();
+  }
+});
+
+endRoom.addEventListener("click", async () => {
+  roomRequestPending = true;
+  renderCountdown();
+  roundStatus.textContent = "";
+  try {
+    const response = await fetch("/api/round/end", { method: "POST" });
+    if (!response.ok) throw new Error("Could not end the room.");
+    countdownEndsAt = 0;
+    roomActive = false;
+    roundStatus.textContent = "Room ended.";
+  } catch {
+    roundStatus.textContent = "Could not end the room. Try again.";
+  } finally {
+    roomRequestPending = false;
     renderCountdown();
   }
 });
@@ -48,9 +72,10 @@ async function refreshCountdown() {
     const response = await fetch("/api/round/countdown");
     if (!response.ok) return;
     const state = await response.json();
-    if (countdownEndsAt === previousDeadline) {
+    if (!roomRequestPending && countdownEndsAt === previousDeadline) {
       countdownEndsAt = (performance.now() + sentAt) / 2 + state.remainingMs;
       playVisible = state.playVisible;
+      roomActive = state.roomActive;
     }
   } catch {
     // Keep the last known deadline during a temporary disconnect.

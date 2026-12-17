@@ -29,7 +29,7 @@ const contentTypes = {
 
 const participantsFile = process.env.TRAVEL_PARTICIPANTS_FILE ??
   fileURLToPath(new URL("participants-data.json", import.meta.url));
-const participants = new Map();
+let participants = new Map();
 try {
   for (const [id, player] of JSON.parse(readFileSync(participantsFile, "utf8"))) {
     participants.set(id, player);
@@ -41,6 +41,7 @@ const readyPlayers = new Set();
 const runs = new Map();
 const countdownMs = 5000;
 let roundStartsAt = 0;
+let roomId = null;
 
 function sendJson(response, status, data, headers = {}) {
   response.writeHead(status, {
@@ -50,21 +51,22 @@ function sendJson(response, status, data, headers = {}) {
   }).end(JSON.stringify(data));
 }
 
-function saveParticipant(id, player, response) {
-  const previous = participants.get(id);
-  participants.set(id, player);
+function saveParticipants(next, response) {
   try {
     const pendingFile = `${participantsFile}.tmp`;
-    writeFileSync(pendingFile, JSON.stringify([...participants]), { mode: 0o600 });
+    writeFileSync(pendingFile, JSON.stringify([...next]), { mode: 0o600 });
     renameSync(pendingFile, participantsFile);
+    participants = next;
     return true;
   } catch (error) {
-    if (previous) participants.set(id, previous);
-    else participants.delete(id);
     console.error("Could not save participants:", error.message);
     sendJson(response, 503, { error: "Could not save player data. Try again." });
     return false;
   }
+}
+
+function saveParticipant(id, player, response) {
+  return saveParticipants(new Map(participants).set(id, player), response);
 }
 
 function recordScore(id, run, score, response) {
@@ -119,25 +121,44 @@ function handleRound(request, response, pathname, query, sessionId) {
       return;
     }
     sendJson(response, 200, {
-      remainingMs: Math.max(0, roundStartsAt - now),
-      playVisible: roundStartsAt === 0 || (now >= roundStartsAt && readyPlayers.size > 0),
+      remainingMs: roomId === null ? 0 : Math.max(0, roundStartsAt - now),
+      playVisible: roomId === null && (roundStartsAt === 0 || readyPlayers.size > 0),
+      roomActive: roomId !== null,
     });
     return;
   }
   if (pathname === "/api/round/play" && request.method === "POST") {
-    if (roundStartsAt > now || !readyPlayers.size) {
-      const error = roundStartsAt > now
-        ? "A countdown is already in progress."
+    if (roomId !== null || !readyPlayers.size) {
+      const error = roomId !== null
+        ? "A room is already in progress."
         : "No players are ready yet.";
       sendJson(response, 409, { error });
       return;
     }
+    const resetPlayers = new Map(Array.from(participants, ([id, player]) => [
+      id, { ...player, bestScore: 0 },
+    ]));
+    if (!saveParticipants(resetPlayers, response)) return;
     roundStartsAt = now + countdownMs;
+    roomId = randomUUID();
+    runs.clear();
     for (const id of readyPlayers) {
       runs.set(id, { id: randomUUID(), startAt: roundStartsAt, score: 0, finished: false });
     }
     readyPlayers.clear();
     sendJson(response, 200, { remainingMs: countdownMs });
+    return;
+  }
+  if (pathname === "/api/round/end" && request.method === "POST") {
+    if (roomId !== null) {
+      roomId = null;
+      readyPlayers.clear();
+      for (const [id, run] of runs) {
+        if (run.startAt > now) runs.delete(id);
+        else run.finished = true;
+      }
+    }
+    sendJson(response, 200, {});
     return;
   }
   if (!participants.has(sessionId)) {
@@ -148,24 +169,30 @@ function handleRound(request, response, pathname, query, sessionId) {
   const start = run && !run.finished ? run.startAt : undefined;
   if (pathname === "/api/round" && request.method === "GET") {
     const remainingMs = start === undefined ? null : Math.max(0, start - now);
-    sendJson(response, 200, { remainingMs, runId: start === undefined ? null : run.id });
+    sendJson(response, 200, {
+      remainingMs, runId: start === undefined ? null : run.id, roomId,
+      ready: readyPlayers.has(sessionId),
+    });
   } else if (pathname === "/api/round/ready" && request.method === "DELETE") {
     if (start !== undefined) {
-      sendJson(response, 409, { remainingMs: Math.max(0, start - now), runId: run.id });
+      sendJson(response, 409, { remainingMs: Math.max(0, start - now), runId: run.id, roomId });
       return;
     }
     readyPlayers.delete(sessionId);
     sendJson(response, 200, {});
   } else if (pathname === "/api/round/ready" && request.method === "POST") {
-    if (roundStartsAt > now) {
-      sendJson(response, 409, { error: "A countdown is in progress. Try again shortly." });
+    if (roomId !== null) {
+      sendJson(response, 409, { error: "The room is in progress. Wait for the next room." });
       return;
     }
-    runs.delete(sessionId);
     readyPlayers.add(sessionId);
     sendJson(response, 200, {});
   } else if (request.method === "POST" &&
       ["/api/round/finish", "/api/round/replay", "/api/round/score"].includes(pathname)) {
+    if (roomId === null) {
+      sendJson(response, 409, { error: "The room has ended." });
+      return;
+    }
     const params = new URLSearchParams(query);
     const runId = params.get("runId");
     if (pathname === "/api/round/replay" && run?.replayOf === runId) {
@@ -216,7 +243,7 @@ const server = createServer(async (request, response) => {
   const sessionId = request.headers.cookie?.match(/(?:^|;\s*)travel_participant=([\w-]+)/)?.[1];
 
   if (["/api/round", "/api/round/ready", "/api/round/play", "/api/round/countdown",
-    "/api/round/finish", "/api/round/replay", "/api/round/score"].includes(pathname)) {
+    "/api/round/finish", "/api/round/replay", "/api/round/score", "/api/round/end"].includes(pathname)) {
     handleRound(request, response, pathname, query, sessionId);
     return;
   }

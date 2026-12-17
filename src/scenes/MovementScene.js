@@ -103,6 +103,8 @@ export default class MovementScene extends Phaser.Scene {
     this.roundPollActive = false;
     this.countdownEndsAt = null;
     this.runId = null;
+    this.roomId = null;
+    this.readyChangedAt = 0;
     const onPageHide = (event) => {
       if (event.persisted) return;
       if (this.runId !== null) {
@@ -325,7 +327,7 @@ export default class MovementScene extends Phaser.Scene {
       const data = await response.json();
       if (signal.aborted) return;
       if (!ready && response.status === 409 && typeof data.remainingMs === "number") {
-        this.beginCountdown(data.remainingMs, sentAt, data.runId);
+        this.beginCountdown(data.remainingMs, sentAt, data.runId, data.roomId);
         return;
       }
       if (!response.ok) {
@@ -333,6 +335,7 @@ export default class MovementScene extends Phaser.Scene {
         return;
       }
       this.waitingForRound = ready;
+      this.readyChangedAt = performance.now();
       this.toggleHideButtons(true);
       this.messageText.setText(ready ? "READY\nWAITING FOR PLAY" :
         this.state === STATE.OVER ? `GAME OVER\nFINAL SCORE ${this.formatScore()}` :
@@ -348,7 +351,7 @@ export default class MovementScene extends Phaser.Scene {
   }
 
   async pollRound() {
-    if (!this.waitingForRound || this.countdownEndsAt !== null) {
+    if (!this.waitingForRound && this.roomId === null) {
       this.roundPollActive = false;
       return;
     }
@@ -358,16 +361,20 @@ export default class MovementScene extends Phaser.Scene {
     try {
       const response = await fetch("/api/round", { signal });
       if (!response.ok) throw new Error("Could not load the round.");
-      const { remainingMs, runId } = await response.json();
-      if (!signal.aborted && remainingMs !== null) {
-        this.beginCountdown(remainingMs, sentAt, runId);
+      const { remainingMs, runId, roomId, ready } = await response.json();
+      if (signal.aborted || sentAt < this.readyChangedAt) return;
+      if (this.roomId !== null && roomId !== this.roomId) {
+        this.leaveEndedRoom();
+      } else if (this.waitingForRound && this.roomId === null) {
+        if (remainingMs !== null) this.beginCountdown(remainingMs, sentAt, runId, roomId);
+        else if (!ready) this.leaveEndedRoom();
       }
     } catch {
       if (!signal.aborted && this.waitingForRound && this.countdownEndsAt === null) {
         this.messageText.setText("RECONNECTING TO THE SERVER...");
       }
     } finally {
-      if (!signal.aborted && this.waitingForRound && this.countdownEndsAt === null) {
+      if (!signal.aborted && (this.waitingForRound || this.roomId !== null)) {
         this.roundPoll = setTimeout(() => this.pollRound(), 200);
       } else if (!signal.aborted) {
         this.roundPollActive = false;
@@ -375,13 +382,26 @@ export default class MovementScene extends Phaser.Scene {
     }
   }
 
-  beginCountdown(remainingMs, sentAt, runId) {
+  beginCountdown(remainingMs, sentAt, runId, roomId) {
     if (!this.waitingForRound || this.countdownEndsAt !== null) return;
     const receivedAt = performance.now();
     this.countdownEndsAt = receivedAt + remainingMs - (receivedAt - sentAt) / 2;
     this.runId = runId;
+    this.roomId = roomId;
     this.toggleHideButtons(false);
     this.messageText.setScale(2.5);
+  }
+
+  leaveEndedRoom() {
+    this.roomId = null;
+    this.runId = null;
+    this.countdownEndsAt = null;
+    this.waitingForRound = false;
+    this.messageText.setScale(1);
+    this.runSong.stop();
+    if (!this.moveSong.isPlaying) this.moveSong.play();
+    this.resetGame();
+    this.messageText.setText("ROOM ENDED\nPRESS READY FOR THE NEXT ROOM");
   }
 
   finishRound() {
@@ -396,12 +416,13 @@ export default class MovementScene extends Phaser.Scene {
   async replay() {
     if (this.state !== STATE.OVER || this.requestingRound || !this.runId) return;
     const { signal } = this.roundController;
+    const roomId = this.roomId;
     this.requestingRound = true;
     const query = new URLSearchParams({ runId: this.runId });
     try {
       const response = await fetch(`/api/round/replay?${query}`, { method: "POST", signal });
       const data = await response.json();
-      if (signal.aborted) return;
+      if (signal.aborted || roomId !== this.roomId) return;
       if (!response.ok) {
         this.messageText.setText(data.error);
         return;
@@ -410,7 +431,9 @@ export default class MovementScene extends Phaser.Scene {
       this.resetGame();
       this.startGame();
     } catch {
-      if (!signal.aborted) this.messageText.setText("COULD NOT REACH THE SERVER. TRY AGAIN.");
+      if (!signal.aborted && roomId === this.roomId) {
+        this.messageText.setText("COULD NOT REACH THE SERVER. TRY AGAIN.");
+      }
     } finally {
       if (!signal.aborted) this.requestingRound = false;
     }
