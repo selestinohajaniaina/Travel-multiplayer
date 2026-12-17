@@ -109,6 +109,12 @@ canvas {
   width: 100%;
 }
 
+.score-page {
+  width: min(56rem, calc(100% - 2rem));
+  margin: 0 auto;
+  overflow-wrap: anywhere;
+}
+
 .join-link a {
   font: 1rem / 1.5 system-ui, sans-serif;
 }
@@ -141,8 +147,25 @@ canvas {
   text-align: right;
 }
 
-#live-scores td:last-child {
+#live-scores td:nth-child(4) {
   color: #f2bd55;
+}
+
+.life-heart {
+  display: inline-block;
+  width: 0.85em;
+  height: 0.85em;
+  margin-left: 0.12em;
+  background-color: #e63946;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 21 3.4 12.4a5.7 5.7 0 0 1 8-8l.6.6.6-.6a5.7 5.7 0 0 1 8 8Z'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+
+.life-heart.spent {
+  background-color: #080d0b;
+}
+
+#live-scores td:nth-child(5) {
+  white-space: nowrap;
 }
 
 @media (max-width: 55rem) {

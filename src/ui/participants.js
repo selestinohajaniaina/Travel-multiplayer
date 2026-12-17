@@ -23,7 +23,7 @@ function renderCountdown() {
   endRoom.disabled = roomRequestPending;
 }
 
-play.addEventListener("click", async () => {
+play?.addEventListener("click", async () => {
   roomRequestPending = true;
   renderCountdown();
   roundStatus.textContent = "";
@@ -47,7 +47,7 @@ play.addEventListener("click", async () => {
   }
 });
 
-endRoom.addEventListener("click", async () => {
+endRoom?.addEventListener("click", async () => {
   roomRequestPending = true;
   renderCountdown();
   roundStatus.textContent = "";
@@ -107,11 +107,29 @@ function renderScores(participants) {
       row.insertCell();
       row.insertCell();
       row.insertCell();
+      row.insertCell();
     }
     row.cells[0].textContent = `#${index + 1}`;
     row.cells[1].textContent = nickname;
     row.cells[2].textContent = score === null ? "—" : String(score).padStart(5, "0");
     row.cells[3].textContent = String(best(player)).padStart(5, "0");
+    const lifeCell = row.cells[4];
+    const lives = player.lives;
+    if (lifeCell.dataset.lives !== String(lives)) {
+      lifeCell.dataset.lives = String(lives);
+      if (Number.isInteger(lives)) {
+        lifeCell.setAttribute("aria-label", `${lives} of 3 lives remaining`);
+        lifeCell.replaceChildren(...Array.from({ length: 3 }, (_, index) => {
+          const heart = document.createElement("span");
+          heart.className = index < lives ? "life-heart" : "life-heart spent";
+          heart.setAttribute("aria-hidden", "true");
+          return heart;
+        }));
+      } else {
+        lifeCell.removeAttribute("aria-label");
+        lifeCell.textContent = "—";
+      }
+    }
     return row;
   });
 
@@ -135,27 +153,32 @@ async function refresh() {
     const response = await fetch("/api/participants");
     if (!response.ok) throw new Error("Could not load the participant list.");
     const participants = await response.json();
-    list.replaceChildren(...participants.map(({ nickname, status: playerStatus }) => {
-      const item = document.createElement("li");
-      const name = document.createElement("span");
-      name.textContent = nickname;
-      item.append(name);
-      if (playerStatus === "ready" || playerStatus === "running") {
-        const label = document.createElement("span");
-        label.classList.add("player-status", playerStatus);
-        label.textContent = playerStatus.toUpperCase();
-        item.append(label);
-      }
-      return item;
-    }));
-    status.textContent = participants.length ? "" : "No participants yet.";
+    renderParticipants(participants);
     renderScores(participants);
   } catch {
-    status.textContent = "Could not refresh the participant list.";
+    if (status) status.textContent = "Could not refresh the participant list.";
     scoresStatus.textContent = "Could not refresh live scores.";
   } finally {
     window.setTimeout(refresh, 500);
   }
+}
+
+function renderParticipants(participants) {
+  if (!list) return;
+  list.replaceChildren(...participants.map(({ nickname, status: playerStatus }) => {
+    const item = document.createElement("li");
+    const name = document.createElement("span");
+    name.textContent = nickname;
+    item.append(name);
+    if (playerStatus === "ready" || playerStatus === "running") {
+      const label = document.createElement("span");
+      label.classList.add("player-status", playerStatus);
+      label.textContent = playerStatus.toUpperCase();
+      item.append(label);
+    }
+    return item;
+  }));
+  status.textContent = participants.length ? "" : "No participants yet.";
 }
 
 async function showJoinLink() {
@@ -181,6 +204,6 @@ async function showJoinLink() {
   }
 }
 
-showJoinLink();
+if (list) showJoinLink();
 refresh();
-refreshCountdown();
+if (play) refreshCountdown();

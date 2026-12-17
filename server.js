@@ -14,6 +14,7 @@ const routes = new Map([
   ["/", "index.html"],
   ["/index.html", "index.html"],
   ["/participants", "public/participants.html"],
+  ["/score", "public/score.html"],
   ["/favicon.svg", "public/favicon.svg"],
   ["/vendor/phaser.js", "node_modules/phaser/dist/phaser.esm.min.js"],
   ["/vendor/capacitor.js", "node_modules/@capacitor/core/dist/index.js"],
@@ -46,6 +47,7 @@ try {
 }
 const readyPlayers = new Set();
 const runs = new Map();
+const maxLives = 3;
 const countdownMs = 5000;
 let roundStartsAt = 0;
 let roomId = null;
@@ -225,7 +227,7 @@ function handleRound(request, response, pathname, query, sessionId) {
     roomId = randomUUID();
     runs.clear();
     for (const id of readyPlayers) {
-      runs.set(id, { id: randomUUID(), startAt: roundStartsAt, score: 0, finished: false });
+      runs.set(id, { id: randomUUID(), startAt: roundStartsAt, score: 0, lives: maxLives, finished: false });
     }
     readyPlayers.clear();
     archiveEvents(now, [
@@ -280,7 +282,7 @@ function handleRound(request, response, pathname, query, sessionId) {
       let assigned = run;
       if (!assigned || assigned.finished) {
         assigned = {
-          id: randomUUID(), startAt: Math.max(now, roundStartsAt), score: 0, finished: false,
+          id: randomUUID(), startAt: Math.max(now, roundStartsAt), score: 0, lives: maxLives, finished: false,
         };
         runs.set(sessionId, assigned);
         archiveEvents(now, [runEvent("run_joined", sessionId, assigned, roomId)]);
@@ -300,6 +302,7 @@ function handleRound(request, response, pathname, query, sessionId) {
     }
     const params = new URLSearchParams(query);
     const runId = params.get("runId");
+    const lives = Number(params.get("lives") ?? maxLives);
     if (pathname === "/api/round/replay" && run?.replayOf === runId) {
       sendJson(response, 200, { runId: run.id });
       return;
@@ -308,8 +311,13 @@ function handleRound(request, response, pathname, query, sessionId) {
       sendJson(response, 409, { error: "This run is no longer available." });
       return;
     }
+    if (!Number.isInteger(lives) || lives < 0 || lives > maxLives) {
+      sendJson(response, 400, { error: "Invalid lives." });
+      return;
+    }
     if (pathname === "/api/round/finish") {
       if (!run.finished) {
+        run.lives = Math.min(run.lives, lives);
         const score = Number(params.get("score"));
         if (now >= run.startAt && Number.isSafeInteger(score) && score >= 0) {
           if (!recordScore(sessionId, run, score, response)) return;
@@ -326,7 +334,7 @@ function handleRound(request, response, pathname, query, sessionId) {
       return;
     }
     if (pathname === "/api/round/replay") {
-      const next = { id: randomUUID(), replayOf: run.id, startAt: now, score: 0, finished: false };
+      const next = { id: randomUUID(), replayOf: run.id, startAt: now, score: 0, lives: maxLives, finished: false };
       const events = [];
       if (!run.finished) {
         const score = Number(params.get("score"));
@@ -346,6 +354,7 @@ function handleRound(request, response, pathname, query, sessionId) {
       return;
     }
     if (!run.finished && !recordScore(sessionId, run, score, response)) return;
+    if (!run.finished) run.lives = Math.min(run.lives, lives);
     sendJson(response, 200, {});
   } else {
     response.writeHead(405, {
@@ -379,7 +388,7 @@ const server = createServer(async (request, response) => {
         const status = start !== undefined && start <= now ? "running" :
           readyPlayers.has(id) || start !== undefined ? "ready" : "";
         const score = run && run.startAt <= now ? run.score : null;
-        return { publicId, nickname, status, score, bestScore };
+        return { publicId, nickname, status, score, bestScore, lives: score === null ? null : run.lives };
       });
       sendJson(response, 200, players);
     } else if (request.method === "POST") {

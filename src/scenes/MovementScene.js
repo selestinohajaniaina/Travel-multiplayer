@@ -426,6 +426,7 @@ export default class MovementScene extends Phaser.Scene {
     const query = new URLSearchParams({
       runId: this.runId,
       score: Math.floor(this.distance / 100),
+      lives: this.lives,
     });
     fetch(`/api/round/finish?${query}`, { method: "POST", keepalive: true }).catch(() => {});
   }
@@ -459,25 +460,31 @@ export default class MovementScene extends Phaser.Scene {
     }
   }
 
-  publishScore(score) {
+  publishScore(score, immediate = false) {
     const now = performance.now();
-    if (now < this.nextScoreAt || score <= this.publishedScore || this.sendingScore) return;
+    const lives = this.lives;
+    const changed = score > this.publishedScore || lives !== this.publishedLives;
+    if (!immediate && (now < this.nextScoreAt || !changed || this.sendingScore)) return;
     this.nextScoreAt = now + 250;
     const runId = this.runId;
-    const query = new URLSearchParams({ runId, score });
-    this.sendingScore = true;
+    const query = new URLSearchParams({ runId, score, lives });
+    if (!immediate) this.sendingScore = true;
     fetch(`/api/round/score?${query}`, { method: "POST", signal: this.roundController.signal })
       .then((response) => {
-        if (response.ok && this.runId === runId) this.publishedScore = score;
+        if (response.ok && this.runId === runId) {
+          this.publishedScore = Math.max(this.publishedScore, score);
+          this.publishedLives = Math.min(this.publishedLives, lives);
+        }
       })
       .catch(() => {})
       .finally(() => {
-        if (this.runId === runId) this.sendingScore = false;
+        if (!immediate && this.runId === runId) this.sendingScore = false;
       });
   }
 
   startGame() {
     this.publishedScore = 0;
+    this.publishedLives = this.lives;
     this.nextScoreAt = 0;
     this.sendingScore = false;
     this.state = STATE.RUNNING;
@@ -528,6 +535,7 @@ export default class MovementScene extends Phaser.Scene {
     this.cameras.main.shake(150, 0.006);
 
     if (this.lives > 0) {
+      this.publishScore(Math.floor(this.distance / 100), true);
       this.obstacleSong.play();
       this.startInvincibility();
       return;
@@ -899,7 +907,7 @@ export default class MovementScene extends Phaser.Scene {
       g.destroy();
     };
     makeHeart("heart-full", 0xe63946, 0x4a0f18);
-    makeHeart("heart-empty", 0x3b2a2e, 0x1c1215);
+    makeHeart("heart-empty", 0x080d0b, 0x1c1215);
 
     this.hearts = Array.from({ length: MAX_LIVES }, () =>
       this.add.image(0, 0, "heart-full").setOrigin(1, 0).setDepth(20)
