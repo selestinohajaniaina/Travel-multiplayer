@@ -2,10 +2,13 @@ import { open } from "node:fs/promises";
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { createServer } from "node:http";
+import { isIPv4 } from "node:net";
 import { networkInterfaces } from "node:os";
 import { extname } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { fileURLToPath } from "node:url";
+import QRCode from "./vendor/qrcode/index.js";
+import qrCorrection from "./vendor/qrcode/QRErrorCorrectLevel.js";
 
 const routes = new Map([
   ["/", "index.html"],
@@ -94,6 +97,41 @@ function sendJson(response, status, data, headers = {}) {
     "Cache-Control": "no-store",
     ...headers,
   }).end(JSON.stringify(data));
+}
+
+function lanAddresses() {
+  try {
+    return [...new Set(Object.values(networkInterfaces()).flat()
+      .filter((entry) => entry.family === "IPv4" && !entry.internal)
+      .map((entry) => entry.address))];
+  } catch {
+    return [];
+  }
+}
+
+function joinLink(request, response) {
+  const active = server.address();
+  const addresses = lanAddresses();
+  const local = request.socket.localAddress?.replace(/^::ffff:/, "");
+  const ip = isIPv4(local ?? "") && !local.startsWith("127.") ? local : addresses[0];
+  if (!ip || !["0.0.0.0", "::", ip].includes(active.address)) {
+    sendJson(response, 200, { url: null });
+    return;
+  }
+
+  const url = `http://${ip}:${active.port}/`;
+  const code = new QRCode(-1, qrCorrection.M);
+  code.addData(url);
+  code.make();
+  const size = code.getModuleCount();
+  let path = "";
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      if (code.isDark(y, x)) path += `M${x} ${y}h1v1h-1z`;
+    }
+  }
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-4 -4 ${size + 8} ${size + 8}" shape-rendering="crispEdges"><path fill="white" d="M-4 -4h${size + 8}v${size + 8}H-4z"/><path d="${path}"/></svg>`;
+  sendJson(response, 200, { url, qrCode: `data:image/svg+xml,${encodeURIComponent(svg)}` });
 }
 
 function saveParticipants(next, response) {
@@ -321,6 +359,11 @@ const server = createServer(async (request, response) => {
   const [pathname, query] = request.url.split("?", 2);
   const sessionId = request.headers.cookie?.match(/(?:^|;\s*)travel_participant=([\w-]+)/)?.[1];
 
+  if (pathname === "/api/join-link" && request.method === "GET") {
+    joinLink(request, response);
+    return;
+  }
+
   if (["/api/round", "/api/round/ready", "/api/round/play", "/api/round/countdown",
     "/api/round/finish", "/api/round/replay", "/api/round/score", "/api/round/end"].includes(pathname)) {
     handleRound(request, response, pathname, query, sessionId);
@@ -401,15 +444,8 @@ const port = Number(process.env.PORT ?? 3000);
 server.listen(port, process.env.HOST ?? "0.0.0.0", () => {
   const { address, port: listeningPort } = server.address();
   if (address === "0.0.0.0" || address === "::") {
-    let addresses = [];
-    try {
-      addresses = Object.values(networkInterfaces()).flat()
-        .filter((entry) => entry.family === "IPv4" && !entry.internal)
-        .map((entry) => entry.address);
-    } catch (error) {
-      console.warn("Could not detect the LAN IP:", error.message);
-    }
-    for (const ip of new Set(addresses)) {
+    const addresses = lanAddresses();
+    for (const ip of addresses) {
       console.log(`TRAVEL (LAN) — http://${ip}:${listeningPort}`);
     }
     if (!addresses.length) {

@@ -158,5 +158,29 @@ async function refresh() {
   }
 }
 
+async function showJoinLink() {
+  const status = document.querySelector("#join-link-status");
+  try {
+    const response = await fetch("/api/join-link");
+    if (!response.ok) throw new Error("Could not load the join link.");
+    const { url, qrCode } = await response.json();
+    if (!url) {
+      status.textContent = "No local network address is available.";
+      return;
+    }
+    const link = document.querySelector("#join-link-address");
+    link.href = url;
+    link.textContent = url;
+    link.hidden = false;
+    const image = document.querySelector("#join-link-qr");
+    image.src = qrCode;
+    image.hidden = false;
+    status.textContent = "";
+  } catch {
+    status.textContent = "Could not load the join link.";
+  }
+}
+
+showJoinLink();
 refresh();
 refreshCountdown();

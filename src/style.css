@@ -97,16 +97,27 @@ canvas {
 
 .participants-layout {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1fr) minmax(0, 1.45fr);
   align-items: start;
   gap: 1rem;
-  width: min(56rem, calc(100% - 2rem));
+  width: min(76rem, calc(100% - 2rem));
   margin: 0 auto;
   overflow-wrap: anywhere;
 }
 
 .participants-layout .travel-panel {
   width: 100%;
+}
+
+.join-link a {
+  font: 1rem / 1.5 system-ui, sans-serif;
+}
+
+.join-link img:not([hidden]) {
+  display: block;
+  margin-top: 0.75rem;
+  max-width: 100%;
+  height: auto;
 }
 
 #live-scores {
@@ -134,7 +145,17 @@ canvas {
   color: #f2bd55;
 }
 
-@media (max-width: 42rem) {
+@media (max-width: 55rem) {
+  .participants-layout {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .participants-layout [aria-labelledby="live-scores-title"] {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 33rem) {
   .participants-layout {
     grid-template-columns: minmax(0, 1fr);
   }
