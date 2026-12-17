@@ -400,7 +400,8 @@ const server = createServer(async (request, response) => {
           deaths: run?.deaths ?? 0,
         };
       });
-      sendJson(response, 200, players);
+      const completed = roomId === null && players.some(({ score }) => score !== null);
+      sendJson(response, 200, players, { "X-Travel-Results": completed ? "final" : "live" });
     } else if (request.method === "POST") {
       try {
         await join(request, response, sessionId);

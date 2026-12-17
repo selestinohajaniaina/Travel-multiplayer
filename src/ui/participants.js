@@ -1,3 +1,5 @@
+import { updatePodium } from "./podium.js";
+
 const list = document.querySelector("#participants");
 const status = document.querySelector("#participants-status");
 const play = document.querySelector("#start-round");
@@ -149,6 +151,7 @@ function renderScores(participants) {
   }
   scoreTable.hidden = rows.length === 0;
   scoresStatus.textContent = rows.length ? "" : "No scores yet.";
+  return ranked;
 }
 
 async function refresh() {
@@ -157,7 +160,8 @@ async function refresh() {
     if (!response.ok) throw new Error("Could not load the participant list.");
     const participants = await response.json();
     renderParticipants(participants);
-    renderScores(participants);
+    const ranked = renderScores(participants);
+    updatePodium(response.headers.get("X-Travel-Results") === "final", ranked);
   } catch {
     if (status) status.textContent = "Could not refresh the participant list.";
     scoresStatus.textContent = "Could not refresh live scores.";
@@ -210,3 +214,4 @@ async function showJoinLink() {
 if (list) showJoinLink();
 refresh();
 if (play) refreshCountdown();
+

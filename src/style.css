@@ -115,6 +115,145 @@ canvas {
   overflow-wrap: anywhere;
 }
 
+#podium {
+  box-sizing: border-box;
+  width: min(55rem, calc(100% - 1.5rem));
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #fff0b5;
+  overflow: visible;
+  font: 1rem / 1.45 TravelPixel, monospace;
+}
+
+#podium::backdrop {
+  background: rgba(0, 0, 0, 0.82);
+}
+
+.podium-content {
+  position: relative;
+  max-height: calc(100dvh - 2rem);
+  box-sizing: border-box;
+  overflow: auto;
+  padding: clamp(0.65rem, 3vw, 2rem);
+  border: 3px solid #f2bd55;
+  background: transparent;
+  box-shadow: 6px 6px #121111;
+  text-align: center;
+}
+
+.podium-content h2 {
+  margin: 0 0 1rem;
+  font-size: clamp(1rem, 4vw, 2rem);
+}
+
+.podium-winners {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: end;
+  gap: clamp(0.3rem, 2vw, 1rem);
+  margin: 0 0 1rem;
+  padding: 0;
+  list-style: none;
+}
+
+.podium-place {
+  grid-row: 1;
+  display: grid;
+  align-content: center;
+  gap: 0.4rem;
+  box-sizing: border-box;
+  min-height: clamp(7.5rem, 27vh, 13rem);
+  padding: 0.45rem 0.25rem;
+  border: 2px solid currentColor;
+  background: #211f22;
+  overflow-wrap: anywhere;
+  font-size: clamp(0.65rem, 2vw, 1.05rem);
+}
+
+.podium-place.place-1 {
+  grid-column: 2;
+  min-height: clamp(9.5rem, 34vh, 16rem);
+  color: #f2bd55;
+}
+
+.podium-place.place-2 {
+  grid-column: 1;
+  color: #e3ebee;
+}
+
+.podium-place.place-3 {
+  grid-column: 3;
+  color: #e8a574;
+}
+
+.podium-rank {
+  font-size: clamp(1rem, 4vw, 2.2rem);
+}
+
+.podium-points {
+  color: #fff0b5;
+}
+
+.podium-content button {
+  padding: 0.5rem 1rem;
+  border: 2px solid #f2bd55;
+  background: #6f321b;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.podium-effects {
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.podium-effects span {
+  position: absolute;
+  width: 6px;
+  height: 9px;
+}
+
+.podium-effects .podium-confetti {
+  width: 7px;
+  height: 11px;
+  border-radius: 1px;
+}
+
+.podium-effects .podium-streamer {
+  width: 16px;
+  height: 29px;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 29'%3E%3Cpath d='M3 2C14 3 15 7 8 9S1 13 8 15s8 5 1 7-7 4-2 5' fill='none' stroke='black' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+
+.podium-effects .podium-star {
+  width: 17px;
+  height: 17px;
+  clip-path: polygon(50% 0, 62% 36%, 100% 50%, 62% 63%, 50% 100%, 37% 63%, 0 50%, 37% 36%);
+}
+
+.podium-fireworks {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  #podium[open] .podium-content {
+    animation: podium-enter 360ms ease-out both;
+  }
+
+  @keyframes podium-enter {
+    from { opacity: 0; transform: translateY(20px) scale(0.95); }
+    to { opacity: 1; transform: translateY(0) scale(1); }
+  }
+}
+
 .join-link a {
   font: 1rem / 1.5 system-ui, sans-serif;
 }
