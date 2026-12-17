@@ -2,6 +2,7 @@ import { open } from "node:fs/promises";
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { createServer } from "node:http";
+import { networkInterfaces } from "node:os";
 import { extname } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { fileURLToPath } from "node:url";
@@ -387,7 +388,25 @@ const server = createServer(async (request, response) => {
 });
 
 const port = Number(process.env.PORT ?? 3000);
-server.listen(port, process.env.HOST ?? "127.0.0.1", () => {
-  const address = server.address();
-  console.log(`TRAVEL — http://${address.address}:${address.port}`);
+server.listen(port, process.env.HOST ?? "0.0.0.0", () => {
+  const { address, port: listeningPort } = server.address();
+  if (address === "0.0.0.0" || address === "::") {
+    let addresses = [];
+    try {
+      addresses = Object.values(networkInterfaces()).flat()
+        .filter((entry) => entry.family === "IPv4" && !entry.internal)
+        .map((entry) => entry.address);
+    } catch (error) {
+      console.warn("Could not detect the LAN IP:", error.message);
+    }
+    for (const ip of new Set(addresses)) {
+      console.log(`TRAVEL (LAN) — http://${ip}:${listeningPort}`);
+    }
+    if (!addresses.length) {
+      console.log(`TRAVEL (local) — http://127.0.0.1:${listeningPort}`);
+    }
+    return;
+  }
+  const host = address.includes(":") ? `[${address}]` : address;
+  console.log(`TRAVEL — http://${host}:${listeningPort}`);
 });
