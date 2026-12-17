@@ -95,9 +95,40 @@ canvas {
   padding: 1rem 0;
 }
 
-.participants-page main {
+.participants-layout {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 1rem;
+  width: min(56rem, calc(100% - 2rem));
   margin: 0 auto;
   overflow-wrap: anywhere;
+}
+
+.participants-layout .travel-panel {
+  width: 100%;
+}
+
+#live-scores {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+}
+
+#live-scores :is(th, td) {
+  padding: 0.4rem 0;
+  border-bottom: 1px solid #516a4b;
+}
+
+#live-scores :is(th, td):last-child {
+  padding-left: 0.75rem;
+  text-align: right;
+}
+
+@media (max-width: 42rem) {
+  .participants-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 #round-countdown {

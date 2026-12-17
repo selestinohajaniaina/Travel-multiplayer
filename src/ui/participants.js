@@ -3,6 +3,10 @@ const status = document.querySelector("#participants-status");
 const play = document.querySelector("#start-round");
 const roundStatus = document.querySelector("#round-status");
 const countdown = document.querySelector("#round-countdown");
+const scoreTable = document.querySelector("#live-scores");
+const scoreRows = scoreTable.tBodies[0];
+const scoresStatus = document.querySelector("#scores-status");
+const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 let starting = false;
 let countdownEndsAt = 0;
 let playVisible = false;
@@ -56,6 +60,45 @@ async function refreshCountdown() {
   }
 }
 
+function renderScores(participants) {
+  const ranked = participants.filter(({ score }) => score !== null)
+    .sort((a, b) => b.score - a.score || a.nickname.localeCompare(b.nickname));
+  const previous = Array.from(scoreRows.rows);
+  const byPlayer = new Map(previous.map((row) => [row.dataset.playerId, row]));
+  const reordered = previous.length !== ranked.length ||
+    ranked.some(({ publicId }, index) => previous[index].dataset.playerId !== publicId);
+  const positions = reordered && !reducedMotion.matches
+    ? new Map(previous.map((row) => [row, row.getBoundingClientRect().top]))
+    : new Map();
+
+  const rows = ranked.map(({ publicId, nickname, score }) => {
+    let row = byPlayer.get(publicId);
+    if (!row) {
+      row = document.createElement("tr");
+      row.dataset.playerId = publicId;
+      row.insertCell();
+      row.insertCell();
+    }
+    row.cells[0].textContent = nickname;
+    row.cells[1].textContent = String(score).padStart(5, "0");
+    return row;
+  });
+
+  if (reordered) {
+    previous.forEach((row) => row.getAnimations().forEach((animation) => animation.cancel()));
+    scoreRows.replaceChildren(...rows);
+    for (const row of rows) {
+      if (!positions.has(row)) continue;
+      const distance = positions.get(row) - row.getBoundingClientRect().top;
+      if (Math.abs(distance) < 1) continue;
+      row.animate([{ transform: `translateY(${distance}px)` }, { transform: "translateY(0)" }],
+        { duration: 320, easing: "ease-out" });
+    }
+  }
+  scoreTable.hidden = rows.length === 0;
+  scoresStatus.textContent = rows.length ? "" : "No scores yet.";
+}
+
 async function refresh() {
   try {
     const response = await fetch("/api/participants");
@@ -75,10 +118,12 @@ async function refresh() {
       return item;
     }));
     status.textContent = participants.length ? "" : "No participants yet.";
+    renderScores(participants);
   } catch {
     status.textContent = "Could not refresh the participant list.";
+    scoresStatus.textContent = "Could not refresh live scores.";
   } finally {
-    window.setTimeout(refresh, 1000);
+    window.setTimeout(refresh, 500);
   }
 }
 

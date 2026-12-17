@@ -9,13 +9,25 @@
     <script type="module" src="/src/ui/participants.js"></script>
   </head>
   <body class="participants-page">
-    <main class="travel-panel">
-      <h1>PLAYERS</h1>
-      <button id="start-round" type="button" hidden>PLAY</button>
-      <p id="round-countdown" role="timer" aria-label="Seconds until the round starts" hidden></p>
-      <p id="round-status" role="status"></p>
-      <p id="participants-status" role="status">Loading…</p>
-      <ul id="participants"></ul>
+    <main class="participants-layout">
+      <section class="travel-panel">
+        <h1>PLAYERS</h1>
+        <button id="start-round" type="button" hidden>PLAY</button>
+        <p id="round-countdown" role="timer" aria-label="Seconds until the round starts" hidden></p>
+        <p id="round-status" role="status"></p>
+        <p id="participants-status" role="status">Loading…</p>
+        <ul id="participants"></ul>
+      </section>
+      <section class="travel-panel" aria-labelledby="live-scores-title">
+        <h2 id="live-scores-title">LIVE SCORES</h2>
+        <p id="scores-status" role="status">Loading…</p>
+        <table id="live-scores" hidden>
+          <thead>
+            <tr><th scope="col">Player</th><th scope="col">Score</th></tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </section>
     </main>
   </body>
 </html>
