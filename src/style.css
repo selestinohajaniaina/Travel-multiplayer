@@ -107,6 +107,26 @@ canvas {
   text-align: center;
 }
 
+#participants li {
+  padding-block: 0.25rem;
+}
+
+.player-status {
+  display: inline-block;
+  margin-inline-start: 0.6rem;
+  padding-inline: 0.4rem;
+  border: 1px solid currentColor;
+  font-size: 0.75rem;
+}
+
+.player-status.ready {
+  color: #f2bd55;
+}
+
+.player-status.running {
+  color: #a3ec9d;
+}
+
 @media (orientation: portrait) and (pointer: coarse) {
   #app,
   #join-form:not([hidden]) {

@@ -102,7 +102,18 @@ export default class MovementScene extends Phaser.Scene {
     this.requestingRound = false;
     this.roundPollActive = false;
     this.countdownEndsAt = null;
+    this.roundStartAt = null;
+    const onPageHide = (event) => {
+      if (event.persisted) return;
+      if (this.roundStartAt !== null) {
+        this.finishRound();
+      } else if (this.waitingForRound) {
+        fetch("/api/round/ready", { method: "DELETE", keepalive: true }).catch(() => {});
+      }
+    };
+    window.addEventListener("pagehide", onPageHide);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+      window.removeEventListener("pagehide", onPageHide);
       this.roundController.abort();
       clearTimeout(this.roundPoll);
     });
@@ -313,7 +324,7 @@ export default class MovementScene extends Phaser.Scene {
       const data = await response.json();
       if (signal.aborted) return;
       if (!ready && response.status === 409 && typeof data.remainingMs === "number") {
-        this.beginCountdown(data.remainingMs, sentAt);
+        this.beginCountdown(data.remainingMs, sentAt, data.startAt);
         return;
       }
       if (!response.ok) {
@@ -346,9 +357,9 @@ export default class MovementScene extends Phaser.Scene {
     try {
       const response = await fetch("/api/round", { signal });
       if (!response.ok) throw new Error("Could not load the round.");
-      const { remainingMs } = await response.json();
+      const { remainingMs, startAt } = await response.json();
       if (!signal.aborted && remainingMs !== null) {
-        this.beginCountdown(remainingMs, sentAt);
+        this.beginCountdown(remainingMs, sentAt, startAt);
       }
     } catch {
       if (!signal.aborted && this.waitingForRound && this.countdownEndsAt === null) {
@@ -363,12 +374,20 @@ export default class MovementScene extends Phaser.Scene {
     }
   }
 
-  beginCountdown(remainingMs, sentAt) {
+  beginCountdown(remainingMs, sentAt, startAt) {
     if (!this.waitingForRound || this.countdownEndsAt !== null) return;
     const receivedAt = performance.now();
     this.countdownEndsAt = receivedAt + remainingMs - (receivedAt - sentAt) / 2;
+    this.roundStartAt = startAt;
     this.toggleHideButtons(false);
     this.messageText.setScale(2.5);
+  }
+
+  finishRound() {
+    if (this.roundStartAt === null) return;
+    const query = new URLSearchParams({ startAt: this.roundStartAt });
+    this.roundStartAt = null;
+    fetch(`/api/round/finish?${query}`, { method: "POST", keepalive: true }).catch(() => {});
   }
 
   startGame() {
@@ -428,6 +447,7 @@ export default class MovementScene extends Phaser.Scene {
     // Plus de vie : game over (code existant ci-dessous)
     this.clearInvincibility();
     this.state = STATE.OVER;
+    this.finishRound();
 
     this.course.stop();
     this.player.setVelocityX(0);

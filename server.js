@@ -70,7 +70,7 @@ async function join(request, response, sessionId) {
   });
 }
 
-function handleRound(request, response, pathname, sessionId) {
+function handleRound(request, response, pathname, query, sessionId) {
   if (request.method !== "GET" && request.headers["sec-fetch-site"] === "cross-site") {
     sendJson(response, 403, { error: "Request rejected." });
     return;
@@ -81,7 +81,10 @@ function handleRound(request, response, pathname, sessionId) {
       response.writeHead(405, { Allow: "GET" }).end();
       return;
     }
-    sendJson(response, 200, { remainingMs: Math.max(0, roundStartsAt - now) });
+    sendJson(response, 200, {
+      remainingMs: Math.max(0, roundStartsAt - now),
+      playVisible: roundStartsAt === 0 || (now >= roundStartsAt && readyPlayers.size > 0),
+    });
     return;
   }
   if (pathname === "/api/round/play" && request.method === "POST") {
@@ -105,11 +108,11 @@ function handleRound(request, response, pathname, sessionId) {
   if (pathname === "/api/round" && request.method === "GET") {
     const start = assignedStarts.get(sessionId);
     const remainingMs = start === undefined ? null : Math.max(0, start - now);
-    sendJson(response, 200, { remainingMs });
+    sendJson(response, 200, { remainingMs, startAt: start ?? null });
   } else if (pathname === "/api/round/ready" && request.method === "DELETE") {
     const start = assignedStarts.get(sessionId);
     if (start !== undefined) {
-      sendJson(response, 409, { remainingMs: Math.max(0, start - now) });
+      sendJson(response, 409, { remainingMs: Math.max(0, start - now), startAt: start });
       return;
     }
     readyPlayers.delete(sessionId);
@@ -121,6 +124,12 @@ function handleRound(request, response, pathname, sessionId) {
     }
     assignedStarts.delete(sessionId);
     readyPlayers.add(sessionId);
+    sendJson(response, 200, {});
+  } else if (pathname === "/api/round/finish" && request.method === "POST") {
+    const startAt = new URLSearchParams(query).get("startAt");
+    if (startAt !== null && assignedStarts.get(sessionId) === Number(startAt)) {
+      assignedStarts.delete(sessionId);
+    }
     sendJson(response, 200, {});
   } else {
     response.writeHead(405, {
@@ -134,14 +143,21 @@ const server = createServer(async (request, response) => {
   const [pathname, query] = request.url.split("?", 2);
   const sessionId = request.headers.cookie?.match(/(?:^|;\s*)travel_participant=([\w-]+)/)?.[1];
 
-  if (["/api/round", "/api/round/ready", "/api/round/play", "/api/round/countdown"].includes(pathname)) {
-    handleRound(request, response, pathname, sessionId);
+  if (["/api/round", "/api/round/ready", "/api/round/play", "/api/round/countdown", "/api/round/finish"].includes(pathname)) {
+    handleRound(request, response, pathname, query, sessionId);
     return;
   }
 
   if (pathname === "/api/participants") {
     if (request.method === "GET") {
-      sendJson(response, 200, [...participants.values()]);
+      const now = Date.now();
+      const players = Array.from(participants, ([id, { nickname }]) => {
+        const start = assignedStarts.get(id);
+        const status = start !== undefined && start <= now ? "running" :
+          readyPlayers.has(id) || start !== undefined ? "ready" : "";
+        return { nickname, status };
+      });
+      sendJson(response, 200, players);
     } else if (request.method === "POST") {
       try {
         await join(request, response, sessionId);
