@@ -120,7 +120,12 @@ canvas {
   border-bottom: 1px solid #516a4b;
 }
 
-#live-scores :is(th, td):not(:first-child) {
+#live-scores :is(th, td):first-child {
+  padding-right: 0.75rem;
+  white-space: nowrap;
+}
+
+#live-scores :is(th, td):nth-child(n + 3) {
   padding-left: 0.75rem;
   text-align: right;
 }
