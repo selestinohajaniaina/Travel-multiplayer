@@ -108,11 +108,13 @@ function renderScores(participants) {
       row.insertCell();
       row.insertCell();
       row.insertCell();
+      row.insertCell();
     }
     row.cells[0].textContent = `#${index + 1}`;
     row.cells[1].textContent = nickname;
     row.cells[2].textContent = score === null ? "—" : String(score).padStart(5, "0");
     row.cells[3].textContent = String(best(player)).padStart(5, "0");
+    row.cells[5].textContent = String(player.deaths ?? 0);
     const lifeCell = row.cells[4];
     const lives = player.lives;
     if (lifeCell.dataset.lives !== String(lives)) {

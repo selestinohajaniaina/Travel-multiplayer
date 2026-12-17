@@ -227,7 +227,9 @@ function handleRound(request, response, pathname, query, sessionId) {
     roomId = randomUUID();
     runs.clear();
     for (const id of readyPlayers) {
-      runs.set(id, { id: randomUUID(), startAt: roundStartsAt, score: 0, lives: maxLives, finished: false });
+      runs.set(id, {
+        id: randomUUID(), startAt: roundStartsAt, score: 0, lives: maxLives, deaths: 0, finished: false,
+      });
     }
     readyPlayers.clear();
     archiveEvents(now, [
@@ -283,6 +285,7 @@ function handleRound(request, response, pathname, query, sessionId) {
       if (!assigned || assigned.finished) {
         assigned = {
           id: randomUUID(), startAt: Math.max(now, roundStartsAt), score: 0, lives: maxLives, finished: false,
+          deaths: run?.deaths ?? 0,
         };
         runs.set(sessionId, assigned);
         archiveEvents(now, [runEvent("run_joined", sessionId, assigned, roomId)]);
@@ -334,7 +337,10 @@ function handleRound(request, response, pathname, query, sessionId) {
       return;
     }
     if (pathname === "/api/round/replay") {
-      const next = { id: randomUUID(), replayOf: run.id, startAt: now, score: 0, lives: maxLives, finished: false };
+      const next = {
+        id: randomUUID(), replayOf: run.id, startAt: now, score: 0, lives: maxLives,
+        deaths: run.deaths + 1, finished: false,
+      };
       const events = [];
       if (!run.finished) {
         const score = Number(params.get("score"));
@@ -388,7 +394,11 @@ const server = createServer(async (request, response) => {
         const status = start !== undefined && start <= now ? "running" :
           readyPlayers.has(id) || start !== undefined ? "ready" : "";
         const score = run && run.startAt <= now ? run.score : null;
-        return { publicId, nickname, status, score, bestScore, lives: score === null ? null : run.lives };
+        return {
+          publicId, nickname, status, score, bestScore,
+          lives: score === null ? null : run.lives,
+          deaths: run?.deaths ?? 0,
+        };
       });
       sendJson(response, 200, players);
     } else if (request.method === "POST") {
