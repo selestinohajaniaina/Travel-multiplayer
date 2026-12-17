@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>TRAVEL</title>
+    <link rel="stylesheet" href="/src/style.css">
+  </head>
+  <body>
+    <div id="app"></div>
+    <form id="join-form" class="travel-panel" novalidate hidden>
+      <label for="nickname">Nickname</label>
+      <input id="nickname" name="nickname" maxlength="24" required autocomplete="nickname">
+      <button type="submit">Join TRAVEL</button>
+      <a href="/participants">View participants</a>
+      <p role="status"></p>
+    </form>
+    <p id="orientation-message">Rotate your phone to landscape mode.</p>
+    <script type="importmap">
+      {
+        "imports": {
+          "phaser": "/vendor/phaser.js",
+          "@capacitor/core": "/vendor/capacitor.js"
+        }
+      }
+    </script>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
