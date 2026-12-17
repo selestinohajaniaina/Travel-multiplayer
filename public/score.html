@@ -9,15 +9,23 @@
     <script type="module" src="/src/ui/participants.js"></script>
   </head>
   <body class="participants-page">
-    <main class="travel-panel score-page" aria-labelledby="live-scores-title">
-      <h1 id="live-scores-title">LIVE SCORES</h1>
-      <p id="scores-status" role="status">Loading…</p>
-      <table id="live-scores" data-rank-by="score" hidden>
-        <thead>
-          <tr><th scope="col"></th><th scope="col">Player</th><th scope="col">Score</th><th scope="col">Best score</th><th scope="col">Lives</th><th scope="col">Deaths</th></tr>
-        </thead>
-        <tbody></tbody>
-      </table>
+    <main class="participants-layout score-layout">
+      <section class="travel-panel join-link" aria-labelledby="join-link-title">
+        <h2 id="join-link-title">JOIN ON ANOTHER DEVICE</h2>
+        <p id="join-link-status" role="status">Loading…</p>
+        <a id="join-link-address" hidden></a>
+        <img id="join-link-qr" alt="QR code to open TRAVEL" width="176" height="176" hidden>
+      </section>
+      <section class="travel-panel" aria-labelledby="live-scores-title">
+        <h1 id="live-scores-title">LIVE SCORES</h1>
+        <p id="scores-status" role="status">Loading…</p>
+        <table id="live-scores" data-rank-by="score" hidden>
+          <thead>
+            <tr><th scope="col"></th><th scope="col">Player</th><th scope="col">Score</th><th scope="col">Best score</th><th scope="col">Lives</th><th scope="col">Deaths</th></tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </section>
     </main>
     <dialog id="podium" aria-labelledby="podium-title">
       <div class="podium-effects" aria-hidden="true"></div>

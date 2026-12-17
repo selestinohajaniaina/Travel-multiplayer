@@ -211,7 +211,7 @@ async function showJoinLink() {
   }
 }
 
-if (list) showJoinLink();
+if (document.querySelector("#join-link-title")) showJoinLink();
 refresh();
 if (play) refreshCountdown();
 

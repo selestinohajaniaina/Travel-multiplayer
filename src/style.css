@@ -109,10 +109,8 @@ canvas {
   width: 100%;
 }
 
-.score-page {
-  width: min(56rem, calc(100% - 2rem));
-  margin: 0 auto;
-  overflow-wrap: anywhere;
+.score-layout {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2.5fr);
 }
 
 #podium {
@@ -314,6 +312,10 @@ canvas {
 
   .participants-layout [aria-labelledby="live-scores-title"] {
     grid-column: 1 / -1;
+  }
+
+  .score-layout {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
