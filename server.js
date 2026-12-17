@@ -239,7 +239,17 @@ function handleRound(request, response, pathname, query, sessionId) {
     sendJson(response, 200, {});
   } else if (pathname === "/api/round/ready" && request.method === "POST") {
     if (roomId !== null) {
-      sendJson(response, 409, { error: "The room is in progress. Wait for the next room." });
+      let assigned = run;
+      if (!assigned || assigned.finished) {
+        assigned = {
+          id: randomUUID(), startAt: Math.max(now, roundStartsAt), score: 0, finished: false,
+        };
+        runs.set(sessionId, assigned);
+        archiveEvents(now, [runEvent("run_joined", sessionId, assigned, roomId)]);
+      }
+      sendJson(response, 200, {
+        remainingMs: Math.max(0, assigned.startAt - now), runId: assigned.id, roomId,
+      });
       return;
     }
     readyPlayers.add(sessionId);

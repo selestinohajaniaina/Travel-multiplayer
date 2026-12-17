@@ -348,6 +348,11 @@ export default class MovementScene extends Phaser.Scene {
       }
       this.waitingForRound = ready;
       this.readyChangedAt = performance.now();
+      if (ready && typeof data.remainingMs === "number") {
+        this.beginCountdown(data.remainingMs, sentAt, data.runId, data.roomId);
+        if (!this.roundPollActive) this.pollRound();
+        return;
+      }
       this.toggleHideButtons(true);
       this.messageText.setText(ready ? "READY\nWAITING FOR PLAY" :
         this.state === STATE.OVER ? `GAME OVER\nFINAL SCORE ${this.formatScore()}` :
