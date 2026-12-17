@@ -227,6 +227,7 @@ function handleRound(request, response, pathname, query, sessionId) {
     sendJson(response, 200, {
       remainingMs, runId: start === undefined ? null : run.id, roomId,
       ready: readyPlayers.has(sessionId),
+      nickname: participants.get(sessionId).nickname,
     });
   } else if (pathname === "/api/round/ready" && request.method === "DELETE") {
     if (start !== undefined) {

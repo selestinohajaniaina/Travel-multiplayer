@@ -110,8 +110,9 @@ export default class Startup extends Phaser.Scene {
             : "Could not join the server. Try again.";
           return;
         }
+        const { nickname } = await response.json();
         this.clickSong.play();
-        this.scene.start("Loading", { target: "Movement" });
+        this.scene.start("Loading", { target: "Movement", data: { nickname } });
       } catch {
         status.textContent = "Could not join the server. Try again.";
       } finally {

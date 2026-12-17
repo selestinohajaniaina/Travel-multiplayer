@@ -62,7 +62,8 @@ export default class MovementScene extends Phaser.Scene {
     this.load.audio("obstacle-song-move", obstacleSongUrl);
   }
 
-  create() {
+  create(data) {
+    this.nickname = data?.nickname;
     this.rng = new Phaser.Math.RandomDataGenerator();
     this.createRunnerTextures();
     this.createEnvironment();
@@ -120,6 +121,17 @@ export default class MovementScene extends Phaser.Scene {
       clearTimeout(this.roundPoll);
     });
     this.resetGame();
+    if (!this.nickname) {
+      const { signal } = this.roundController;
+      fetch("/api/round", { signal })
+        .then((response) => response.ok ? response.json() : null)
+        .then((data) => {
+          if (signal.aborted || !data?.nickname) return;
+          this.nickname = data.nickname;
+          this.updateScoreText();
+        })
+        .catch(() => {});
+    }
 
     this.moveSong.play();
   }
@@ -214,7 +226,7 @@ export default class MovementScene extends Phaser.Scene {
       strokeThickness: 5,
     };
     this.scoreText = this.add
-      .text(20, 18, "SCORE 00000", { ...style, fontSize: "19px" })
+      .text(20, 18, "", { ...style, fontSize: "19px" })
       .setDepth(20);
     this.messageText = this.add
       .text(0, 0, "", {
@@ -279,6 +291,7 @@ export default class MovementScene extends Phaser.Scene {
     this.themeText.setFontSize(`${themeSize}px`).setPosition(width / 2, 24);
 
     this.layoutHearts(width);
+    this.fitScoreText(width);
     this.layoutPicker(width, height);
 
     this.layoutButtons({ width, height });
@@ -301,7 +314,7 @@ export default class MovementScene extends Phaser.Scene {
     this.course.reset(this.groundY, this.scale.width);
     this.player.setVelocity(0, 0).setAcceleration(0, 0).setFlipX(false);
     this.placePlayerOnGround();
-    this.scoreText.setText("SCORE 00000");
+    this.updateScoreText();
 
     this.state = STATE.READY;
     this.playPlayerAnimation(this.animKey("idle"));
@@ -540,7 +553,18 @@ export default class MovementScene extends Phaser.Scene {
   }
 
   formatScore() {
-    return String(Math.floor(this.distance / 100)).padStart(5, "0");
+    return String(Math.floor(this.distance / 100)).padStart(4, "0");
+  }
+
+  updateScoreText() {
+    const prefix = this.nickname ? `${this.nickname} ⦁ ` : "";
+    this.scoreText.setText(`${prefix}SCORE ${this.formatScore()}`);
+    this.fitScoreText(this.scale.width);
+  }
+
+  fitScoreText(width) {
+    const availableWidth = Math.max(1, width - 164);
+    this.scoreText.setScale(Math.min(1, availableWidth / this.scoreText.width));
   }
 
   update(_time, delta) {
@@ -584,14 +608,13 @@ export default class MovementScene extends Phaser.Scene {
     this.runTime += seconds;
     this.scrollSpeed = Math.min(MAX_SPEED, BASE_SPEED + this.runTime * 5); // SPEED & VITESSE
     this.distance += this.scrollSpeed * seconds;
-    this.background.tilePositionX += this.scrollSpeed * seconds * 0.035;
     this.distantPlants.tilePositionX += this.scrollSpeed * seconds * 0.18;
     this.groundVisual.tilePositionX += this.scrollSpeed * seconds;
     this.foregroundGrass.tilePositionX += this.scrollSpeed * seconds * 1.12;
 
     this.course.update(seconds, this.scrollSpeed, this.scale.width);
 
-    this.scoreText.setText(`SCORE ${this.formatScore()}`);
+    this.updateScoreText();
     this.publishScore(Math.floor(this.distance / 100));
 
     const score = Math.floor(this.distance / 100);
