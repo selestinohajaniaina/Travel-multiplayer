@@ -256,6 +256,12 @@ canvas {
   font: 1rem / 1.5 system-ui, sans-serif;
 }
 
+.score-layout .join-link a {
+  font-size: clamp(1.125rem, 1.8vw, 1.375rem);
+  font-weight: 700;
+  text-wrap: nowrap;
+}
+
 .join-link img:not([hidden]) {
   display: block;
   margin-top: 0.75rem;
