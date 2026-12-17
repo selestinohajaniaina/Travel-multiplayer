@@ -1,4 +1,5 @@
 import { open } from "node:fs/promises";
+import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { createServer } from "node:http";
 import { extname } from "node:path";
@@ -26,7 +27,16 @@ const contentTypes = {
   ".ttf": "font/ttf",
 };
 
+const participantsFile = process.env.TRAVEL_PARTICIPANTS_FILE ??
+  fileURLToPath(new URL("participants-data.json", import.meta.url));
 const participants = new Map();
+try {
+  for (const [id, player] of JSON.parse(readFileSync(participantsFile, "utf8"))) {
+    participants.set(id, player);
+  }
+} catch (error) {
+  if (error.code !== "ENOENT") throw error;
+}
 const readyPlayers = new Set();
 const runs = new Map();
 const countdownMs = 5000;
@@ -38,6 +48,32 @@ function sendJson(response, status, data, headers = {}) {
     "Cache-Control": "no-store",
     ...headers,
   }).end(JSON.stringify(data));
+}
+
+function saveParticipant(id, player, response) {
+  const previous = participants.get(id);
+  participants.set(id, player);
+  try {
+    const pendingFile = `${participantsFile}.tmp`;
+    writeFileSync(pendingFile, JSON.stringify([...participants]), { mode: 0o600 });
+    renameSync(pendingFile, participantsFile);
+    return true;
+  } catch (error) {
+    if (previous) participants.set(id, previous);
+    else participants.delete(id);
+    console.error("Could not save participants:", error.message);
+    sendJson(response, 503, { error: "Could not save player data. Try again." });
+    return false;
+  }
+}
+
+function recordScore(id, run, score, response) {
+  const player = participants.get(id);
+  if (player.bestScore === null || score > player.bestScore) {
+    if (!saveParticipant(id, { ...player, bestScore: score }, response)) return false;
+  }
+  run.score = Math.max(run.score, score);
+  return true;
 }
 
 async function join(request, response, sessionId) {
@@ -64,10 +100,10 @@ async function join(request, response, sessionId) {
   }
 
   const id = participants.has(sessionId) ? sessionId : randomUUID();
-  const publicId = participants.get(id)?.publicId ?? randomUUID();
-  participants.set(id, { publicId, nickname });
+  const player = participants.get(id) ?? { publicId: randomUUID(), bestScore: null };
+  if (player.nickname !== nickname && !saveParticipant(id, { ...player, nickname }, response)) return;
   sendJson(response, 200, { nickname }, {
-    "Set-Cookie": `travel_participant=${id}; Path=/; HttpOnly; SameSite=Lax`,
+    "Set-Cookie": `travel_participant=${id}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Lax`,
   });
 }
 
@@ -143,7 +179,7 @@ function handleRound(request, response, pathname, query, sessionId) {
     if (pathname === "/api/round/finish") {
       const score = Number(params.get("score"));
       if (now >= run.startAt && Number.isSafeInteger(score) && score >= 0) {
-        run.score = Math.max(run.score, score);
+        if (!recordScore(sessionId, run, score, response)) return;
       }
       run.finished = true;
       sendJson(response, 200, {});
@@ -165,7 +201,7 @@ function handleRound(request, response, pathname, query, sessionId) {
       sendJson(response, 400, { error: "Invalid score." });
       return;
     }
-    if (!run.finished) run.score = Math.max(run.score, score);
+    if (!run.finished && !recordScore(sessionId, run, score, response)) return;
     sendJson(response, 200, {});
   } else {
     response.writeHead(405, {
@@ -188,13 +224,13 @@ const server = createServer(async (request, response) => {
   if (pathname === "/api/participants") {
     if (request.method === "GET") {
       const now = Date.now();
-      const players = Array.from(participants, ([id, { publicId, nickname }]) => {
+      const players = Array.from(participants, ([id, { publicId, nickname, bestScore }]) => {
         const run = runs.get(id);
         const start = run && !run.finished ? run.startAt : undefined;
         const status = start !== undefined && start <= now ? "running" :
           readyPlayers.has(id) || start !== undefined ? "ready" : "";
         const score = run && run.startAt <= now ? run.score : null;
-        return { publicId, nickname, status, score };
+        return { publicId, nickname, status, score, bestScore };
       });
       sendJson(response, 200, players);
     } else if (request.method === "POST") {

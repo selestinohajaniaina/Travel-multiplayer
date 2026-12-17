@@ -61,8 +61,8 @@ async function refreshCountdown() {
 }
 
 function renderScores(participants) {
-  const ranked = participants.filter(({ score }) => score !== null)
-    .sort((a, b) => b.score - a.score || a.nickname.localeCompare(b.nickname));
+  const ranked = participants.filter(({ score, bestScore }) => score !== null || bestScore !== null)
+    .sort((a, b) => (b.score ?? -1) - (a.score ?? -1) || a.nickname.localeCompare(b.nickname));
   const previous = Array.from(scoreRows.rows);
   const byPlayer = new Map(previous.map((row) => [row.dataset.playerId, row]));
   const reordered = previous.length !== ranked.length ||
@@ -71,16 +71,18 @@ function renderScores(participants) {
     ? new Map(previous.map((row) => [row, row.getBoundingClientRect().top]))
     : new Map();
 
-  const rows = ranked.map(({ publicId, nickname, score }) => {
+  const rows = ranked.map(({ publicId, nickname, score, bestScore }) => {
     let row = byPlayer.get(publicId);
     if (!row) {
       row = document.createElement("tr");
       row.dataset.playerId = publicId;
       row.insertCell();
       row.insertCell();
+      row.insertCell();
     }
     row.cells[0].textContent = nickname;
-    row.cells[1].textContent = String(score).padStart(5, "0");
+    row.cells[1].textContent = score === null ? "—" : String(score).padStart(5, "0");
+    row.cells[2].textContent = String(Math.max(score ?? 0, bestScore ?? 0)).padStart(5, "0");
     return row;
   });
 

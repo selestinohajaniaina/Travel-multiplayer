@@ -120,9 +120,13 @@ canvas {
   border-bottom: 1px solid #516a4b;
 }
 
-#live-scores :is(th, td):last-child {
+#live-scores :is(th, td):not(:first-child) {
   padding-left: 0.75rem;
   text-align: right;
+}
+
+#live-scores td:last-child {
+  color: #f2bd55;
 }
 
 @media (max-width: 42rem) {
