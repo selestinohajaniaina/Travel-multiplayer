@@ -87,8 +87,9 @@ async function refreshCountdown() {
 
 function renderScores(participants) {
   const best = ({ score, bestScore }) => Math.max(score ?? 0, bestScore ?? 0);
+  const rankScore = scoreTable.dataset.rankBy === "score" ? ({ score }) => score ?? -1 : best;
   const ranked = participants.filter(({ score, bestScore }) => score !== null || bestScore !== null)
-    .sort((a, b) => best(b) - best(a) || a.nickname.localeCompare(b.nickname));
+    .sort((a, b) => rankScore(b) - rankScore(a) || a.nickname.localeCompare(b.nickname));
   const previous = Array.from(scoreRows.rows);
   const byPlayer = new Map(previous.map((row) => [row.dataset.playerId, row]));
   const reordered = previous.length !== ranked.length ||
