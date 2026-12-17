@@ -166,7 +166,6 @@ export default class MovementScene extends Phaser.Scene {
       speed: Phaser.Math.FloatBetween(0.11, 0.22),
       spin: Phaser.Math.FloatBetween(-1.6, 1.6),
     }));
-    this.createTravelClues();
     this.distantPlants = this.add
       .tileSprite(0, 0, 10, 170, `course-distant-plants-${first.id}`)
       .setOrigin(0)
@@ -418,7 +417,10 @@ export default class MovementScene extends Phaser.Scene {
     const { signal } = this.roundController;
     const roomId = this.roomId;
     this.requestingRound = true;
-    const query = new URLSearchParams({ runId: this.runId });
+    const query = new URLSearchParams({
+      runId: this.runId,
+      score: Math.floor(this.distance / 100),
+    });
     try {
       const response = await fetch(`/api/round/replay?${query}`, { method: "POST", signal });
       const data = await response.json();
@@ -578,13 +580,6 @@ export default class MovementScene extends Phaser.Scene {
 
     this.player.setX(this.playerX).setVelocityX(0);
     if (this.state !== STATE.RUNNING) return;
-
-    if (this.currentTheme.id === "beach") {
-      this.updateBeachClue(seconds);
-    }
-    if (this.currentTheme.id === "boston") {
-      this.updateBostonPlane(seconds);
-    }
 
     this.runTime += seconds;
     this.scrollSpeed = Math.min(MAX_SPEED, BASE_SPEED + this.runTime * 5); // SPEED & VITESSE
@@ -811,69 +806,6 @@ export default class MovementScene extends Phaser.Scene {
     this.vegasStars.forEach(({ shape }) => shape.setVisible(showStars));
     this.vegasStarTime = 0;
     if (showStars) this.updateVegasStars(0);
-    const showPlaque = theme.id === "beach";
-    this.beachClue.setVisible(showPlaque);
-    this.beachClueDistance = 0;
-    if (showPlaque) this.updateBeachClue(0);
-    const showPlane = theme.id === "boston";
-    this.bostonPlane.setVisible(showPlane);
-    this.bostonFlightTime = 0;
-    if (showPlane) this.updateBostonPlane(0);
-  }
-
-  createTravelClues() {
-    const fontFamily = "SuperPixel, monospace";
-    const post = this.add.rectangle(0, -37, 10, 74, 0x70462e);
-    const plaque = this.add.rectangle(0, -81, 134, 45, 0xffedbd)
-      .setStrokeStyle(4, 0x70462e);
-    const beachText = this.add.text(0, -81, "Stars", {
-      fontFamily,
-      fontSize: "22px",
-      color: "#563218",
-    }).setOrigin(0.5);
-    this.beachClue = this.add.container(0, 0, [post, plaque, beachText])
-      .setDepth(2)
-      .setVisible(false);
-
-    const banner = this.add.rectangle(-160, 1, 230, 33, 0xfff3d0)
-      .setStrokeStyle(2, 0x503450);
-    const bannerText = this.add.text(-160, 1, "your word is STARS", {
-      fontFamily,
-      fontSize: "16px",
-      color: "#503450",
-    }).setOrigin(0.5);
-    const plane = this.add.graphics();
-    plane.lineStyle(2, 0x503450);
-    plane.lineBetween(-45, 1, -27, -1);
-    plane.fillStyle(0xcb3d43);
-    plane.fillTriangle(-26, 0, -29, -15, -16, -3);
-    plane.fillEllipse(0, 0, 60, 18);
-    plane.fillStyle(0xffebbe);
-    plane.fillEllipse(12, -5, 18, 10);
-    plane.fillStyle(0xa5293d);
-    plane.fillTriangle(-10, 1, 12, 1, -6, 19);
-    plane.lineStyle(2, 0x503450);
-    plane.lineBetween(31, -10, 31, 10);
-    this.bostonPlane = this.add.container(0, 0, [banner, bannerText, plane])
-      .setDepth(4)
-      .setVisible(false);
-  }
-
-  updateBeachClue(seconds) {
-    this.beachClueDistance += seconds * this.scrollSpeed;
-    const { width } = this.scale;
-    const margin = 76;
-    const travelWidth = width + 2 * margin;
-    const distance = (width * 0.28 + margin + this.beachClueDistance) % travelWidth;
-    this.beachClue.setPosition(width + margin - distance, this.groundY);
-  }
-
-  updateBostonPlane(seconds) {
-    this.bostonFlightTime += seconds;
-    const time = this.bostonFlightTime;
-    const { width, height } = this.scale;
-    const x = (width * 0.5 + time * 145) % (width + 330) - 40;
-    this.bostonPlane.setPosition(x, Math.max(115, height * 0.25) + 8 * Math.sin(time * 1.8));
   }
 
   updateVegasStars(seconds) {

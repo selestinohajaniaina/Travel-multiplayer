@@ -29,6 +29,9 @@ const contentTypes = {
 
 const participantsFile = process.env.TRAVEL_PARTICIPANTS_FILE ??
   fileURLToPath(new URL("participants-data.json", import.meta.url));
+const historyFile = process.env.TRAVEL_PARTICIPANTS_FILE
+  ? `${participantsFile}.history.json`
+  : fileURLToPath(new URL("participants-history.json", import.meta.url));
 let participants = new Map();
 try {
   for (const [id, player] of JSON.parse(readFileSync(participantsFile, "utf8"))) {
@@ -42,6 +45,47 @@ const runs = new Map();
 const countdownMs = 5000;
 let roundStartsAt = 0;
 let roomId = null;
+let history;
+
+function writeJson(file, data) {
+  const pendingFile = `${file}.tmp`;
+  writeFileSync(pendingFile, JSON.stringify(data, null, 2), { mode: 0o600 });
+  renameSync(pendingFile, file);
+}
+
+function archiveEvents(now, events) {
+  try {
+    if (!history) {
+      try {
+        const saved = JSON.parse(readFileSync(historyFile, "utf8"));
+        if (!Array.isArray(saved)) throw new Error("Expected a JSON array.");
+        history = saved;
+      } catch (error) {
+        if (error.code !== "ENOENT") throw error;
+        history = [];
+      }
+    }
+    const timestamp = new Date(now).toISOString();
+    const next = [...history, ...events.map((event) => ({ timestamp, ...event }))];
+    writeJson(historyFile, next);
+    history = next;
+  } catch (error) {
+    console.error("Could not save participant history:", error.message);
+  }
+}
+
+function archivedPlayer(id) {
+  const { publicId, nickname } = participants.get(id);
+  return { id: publicId, nickname };
+}
+
+function runEvent(event, id, run, room, reason) {
+  return {
+    event, roomId: room, player: archivedPlayer(id), runId: run.id,
+    startsAt: new Date(run.startAt).toISOString(), score: run.score,
+    bestScore: participants.get(id).bestScore, ...(reason && { reason }),
+  };
+}
 
 function sendJson(response, status, data, headers = {}) {
   response.writeHead(status, {
@@ -53,9 +97,7 @@ function sendJson(response, status, data, headers = {}) {
 
 function saveParticipants(next, response) {
   try {
-    const pendingFile = `${participantsFile}.tmp`;
-    writeFileSync(pendingFile, JSON.stringify([...next]), { mode: 0o600 });
-    renameSync(pendingFile, participantsFile);
+    writeJson(participantsFile, [...next]);
     participants = next;
     return true;
   } catch (error) {
@@ -104,6 +146,7 @@ async function join(request, response, sessionId) {
   const id = participants.has(sessionId) ? sessionId : randomUUID();
   const player = participants.get(id) ?? { publicId: randomUUID(), bestScore: null };
   if (player.nickname !== nickname && !saveParticipant(id, { ...player, nickname }, response)) return;
+  archiveEvents(Date.now(), [{ event: "participant_joined", roomId, player: archivedPlayer(id) }]);
   sendJson(response, 200, { nickname }, {
     "Set-Cookie": `travel_participant=${id}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Lax`,
   });
@@ -146,11 +189,23 @@ function handleRound(request, response, pathname, query, sessionId) {
       runs.set(id, { id: randomUUID(), startAt: roundStartsAt, score: 0, finished: false });
     }
     readyPlayers.clear();
+    archiveEvents(now, [
+      { event: "room_started", roomId, startsAt: new Date(roundStartsAt).toISOString() },
+      ...Array.from(runs, ([id, run]) => runEvent("run_scheduled", id, run, roomId)),
+    ]);
     sendJson(response, 200, { remainingMs: countdownMs });
     return;
   }
   if (pathname === "/api/round/end" && request.method === "POST") {
     if (roomId !== null) {
+      const events = [{ event: "room_ended", roomId }];
+      for (const [id, run] of runs) {
+        if (!run.finished) {
+          const event = run.startAt > now ? "run_cancelled" : "run_finished";
+          events.push(runEvent(event, id, run, roomId, "room_ended"));
+        }
+      }
+      archiveEvents(now, events);
       roomId = null;
       readyPlayers.clear();
       for (const [id, run] of runs) {
@@ -204,11 +259,15 @@ function handleRound(request, response, pathname, query, sessionId) {
       return;
     }
     if (pathname === "/api/round/finish") {
-      const score = Number(params.get("score"));
-      if (now >= run.startAt && Number.isSafeInteger(score) && score >= 0) {
-        if (!recordScore(sessionId, run, score, response)) return;
+      if (!run.finished) {
+        const score = Number(params.get("score"));
+        if (now >= run.startAt && Number.isSafeInteger(score) && score >= 0) {
+          if (!recordScore(sessionId, run, score, response)) return;
+        }
+        const event = run.startAt > now ? "run_cancelled" : "run_finished";
+        archiveEvents(now, [runEvent(event, sessionId, run, roomId)]);
+        run.finished = true;
       }
-      run.finished = true;
       sendJson(response, 200, {});
       return;
     }
@@ -218,6 +277,14 @@ function handleRound(request, response, pathname, query, sessionId) {
     }
     if (pathname === "/api/round/replay") {
       const next = { id: randomUUID(), replayOf: run.id, startAt: now, score: 0, finished: false };
+      const events = [];
+      if (!run.finished) {
+        const score = Number(params.get("score"));
+        if (Number.isSafeInteger(score) && score >= 0 && !recordScore(sessionId, run, score, response)) return;
+        events.push(runEvent("run_finished", sessionId, run, roomId, "replay"));
+      }
+      events.push(runEvent("run_replayed", sessionId, next, roomId));
+      archiveEvents(now, events);
       runs.set(sessionId, next);
       sendJson(response, 200, { runId: next.id });
       return;
