@@ -427,6 +427,8 @@ export default class MovementScene extends Phaser.Scene {
       runId: this.runId,
       score: Math.floor(this.distance / 100),
       lives: this.lives,
+      theme: this.currentTheme.id,
+      themeVersion: this.themeVersion,
     });
     fetch(`/api/round/finish?${query}`, { method: "POST", keepalive: true }).catch(() => {});
   }
@@ -463,17 +465,22 @@ export default class MovementScene extends Phaser.Scene {
   publishScore(score, immediate = false) {
     const now = performance.now();
     const lives = this.lives;
-    const changed = score > this.publishedScore || lives !== this.publishedLives;
+    const themeVersion = this.themeVersion;
+    const changed = score > this.publishedScore || lives !== this.publishedLives ||
+      themeVersion > this.publishedThemeVersion;
     if (!immediate && (now < this.nextScoreAt || !changed || this.sendingScore)) return;
     this.nextScoreAt = now + 250;
     const runId = this.runId;
-    const query = new URLSearchParams({ runId, score, lives });
+    const query = new URLSearchParams({
+      runId, score, lives, theme: this.currentTheme.id, themeVersion,
+    });
     if (!immediate) this.sendingScore = true;
     fetch(`/api/round/score?${query}`, { method: "POST", signal: this.roundController.signal })
       .then((response) => {
         if (response.ok && this.runId === runId) {
           this.publishedScore = Math.max(this.publishedScore, score);
           this.publishedLives = Math.min(this.publishedLives, lives);
+          this.publishedThemeVersion = Math.max(this.publishedThemeVersion, themeVersion);
         }
       })
       .catch(() => {})
@@ -485,6 +492,8 @@ export default class MovementScene extends Phaser.Scene {
   startGame() {
     this.publishedScore = 0;
     this.publishedLives = this.lives;
+    this.themeVersion = 0;
+    this.publishedThemeVersion = 0;
     this.nextScoreAt = 0;
     this.sendingScore = false;
     this.state = STATE.RUNNING;
@@ -608,7 +617,7 @@ export default class MovementScene extends Phaser.Scene {
       Phaser.Input.Keyboard.JustDown(this.cursors.up);
     if (actionPressed) this.handleAction();
 
-    if (this.state === STATE.READY) {
+    if (this.state !== STATE.RUNNING && !this.waitingForRound) {
       if (Phaser.Input.Keyboard.JustDown(this.keys.charPrev))
         this.changeCharacter(-1);
       if (Phaser.Input.Keyboard.JustDown(this.keys.charNext))
@@ -797,7 +806,7 @@ export default class MovementScene extends Phaser.Scene {
       else if (this.waitingForRound) showButton = button === this.unreadyButton;
       button.setVisible(visible && showButton);
     });
-    this.pickerItems?.forEach((item) => item.setVisible(visible && !gameOver && !this.waitingForRound));
+    this.pickerItems?.forEach((item) => item.setVisible(visible && !this.waitingForRound));
   }
 
   layoutButtons({ width, height }) {
@@ -861,8 +870,17 @@ export default class MovementScene extends Phaser.Scene {
   changeTheme(theme) {
     this.changingTheme = true;
     const cam = this.cameras.main;
+    const runId = this.runId;
     cam.once("camerafadeoutcomplete", () => {
+      if (this.runId !== runId) return;
+      if (this.state !== STATE.RUNNING) {
+        this.changingTheme = false;
+        cam.fadeIn(300, 255, 244, 194);
+        return;
+      }
       this.applyTheme(theme);
+      this.themeVersion++;
+      this.publishScore(Math.floor(this.distance / 100), true);
       // this.course.reset(this.groundY, this.scale.width); // nouveaux obstacles du thème
 
       this.tweens.killTweensOf(this.themeText);
@@ -982,7 +1000,7 @@ export default class MovementScene extends Phaser.Scene {
   }
 
   changeCharacter(step) {
-    if (this.state !== STATE.READY || this.waitingForRound) return;
+    if (this.state === STATE.RUNNING || this.waitingForRound || this.requestingRound) return;
     this.clickSong?.play();
     this.applyCharacter(this.characterIndex + step);
   }

@@ -1,4 +1,5 @@
 import { updatePodium } from "./podium.js";
+import { updateTravelRoute } from "./travelRoute.js";
 
 const list = document.querySelector("#participants");
 const status = document.querySelector("#participants-status");
@@ -161,6 +162,7 @@ async function refresh() {
     const participants = await response.json();
     renderParticipants(participants);
     const ranked = renderScores(participants);
+    updateTravelRoute(participants);
     updatePodium(response.headers.get("X-Travel-Results") === "final", ranked);
   } catch {
     if (status) status.textContent = "Could not refresh the participant list.";

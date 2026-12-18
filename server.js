@@ -9,6 +9,7 @@ import { pipeline } from "node:stream/promises";
 import { fileURLToPath } from "node:url";
 import QRCode from "./vendor/qrcode/index.js";
 import qrCorrection from "./vendor/qrcode/QRErrorCorrectLevel.js";
+import { THEMES } from "./src/scenes/runner/themes.js";
 
 const routes = new Map([
   ["/", "index.html"],
@@ -48,6 +49,7 @@ try {
 const readyPlayers = new Set();
 const runs = new Map();
 const maxLives = 3;
+const themeIds = new Set(THEMES.map(({ id }) => id));
 const countdownMs = 5000;
 let roundStartsAt = 0;
 let roomId = null;
@@ -306,6 +308,8 @@ function handleRound(request, response, pathname, query, sessionId) {
     const params = new URLSearchParams(query);
     const runId = params.get("runId");
     const lives = Number(params.get("lives") ?? maxLives);
+    const themeId = params.get("theme");
+    const themeVersion = Number(params.get("themeVersion"));
     if (pathname === "/api/round/replay" && run?.replayOf === runId) {
       sendJson(response, 200, { runId: run.id });
       return;
@@ -317,6 +321,11 @@ function handleRound(request, response, pathname, query, sessionId) {
     if (!Number.isInteger(lives) || lives < 0 || lives > maxLives) {
       sendJson(response, 400, { error: "Invalid lives." });
       return;
+    }
+    if (!run.finished && now >= run.startAt && themeIds.has(themeId) &&
+        Number.isSafeInteger(themeVersion) && themeVersion > (run.themeVersion ?? 0)) {
+      run.themeId = themeId;
+      run.themeVersion = themeVersion;
     }
     if (pathname === "/api/round/finish") {
       if (!run.finished) {
@@ -398,6 +407,7 @@ const server = createServer(async (request, response) => {
           publicId, nickname, status, score, bestScore,
           lives: score === null ? null : run.lives,
           deaths: run?.deaths ?? 0,
+          themeId: run?.themeId ?? THEMES[0].id,
         };
       });
       const completed = roomId === null && players.some(({ score }) => score !== null);
