@@ -37,6 +37,12 @@ const JUMP_SPEED = 610;
 // const BASE_SPEED = 310;
 const BASE_SPEED = 150;
 const MAX_SPEED = 560;
+const SPEED_TIERS = [
+  [1500, 1.36],
+  [1000, 1.25],
+  [800, 1.16],
+  [500, 1.08],
+];
 const PLAYER_X_RATIO = 0.23;
 const MOBILE_PLAYER_X_RATIO = 0.08;
 const GRASS_SCALE = 0.625;
@@ -628,7 +634,9 @@ export default class MovementScene extends Phaser.Scene {
     if (this.state !== STATE.RUNNING) return;
 
     this.runTime += seconds;
-    this.scrollSpeed = Math.min(MAX_SPEED, BASE_SPEED + this.runTime * 5); // SPEED & VITESSE
+    const currentScore = Math.floor(this.distance / 100);
+    const multiplier = SPEED_TIERS.find(([threshold]) => currentScore >= threshold)?.[1] ?? 1;
+    this.scrollSpeed = Math.min(MAX_SPEED, BASE_SPEED + this.runTime * 5) * multiplier;
     this.distance += this.scrollSpeed * seconds;
     this.distantPlants.tilePositionX += this.scrollSpeed * seconds * 0.18;
     this.groundVisual.tilePositionX += this.scrollSpeed * seconds;
